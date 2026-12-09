@@ -77,7 +77,7 @@ async function deviceState() {
   for (let i = 0; i < 9; i++) { await fix(20); await sleep(3400); }
   console.log('fixture: 1 route + 1 jeepney driven by real telemetry only');
 
-  const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
     geolocation: { latitude: 7.0858, longitude: 125.6175 }, permissions: ['geolocation'],
@@ -85,7 +85,12 @@ async function deviceState() {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/tile|OSM|favicon|net::ERR_INTERNET/i.test(m.text())) errors.push('console: ' + m.text().slice(0, 160)); });
+  page.on('console', (m) => {
+    const location = m.location().url || '';
+    if (m.type() === 'error' && !/tile|OSM|favicon|net::ERR_INTERNET/i.test(m.text()) &&
+        !/^https:\/\/[a-c]\.tile\.openstreetmap\.org\//i.test(location))
+      errors.push('console: ' + m.text().slice(0, 160) + (location ? ' (' + location + ')' : ''));
+  });
   const markerBox = (sel) => page.evaluate((s) => {
     const el = document.querySelector(s);
     if (!el) return null;
@@ -208,8 +213,10 @@ async function deviceState() {
     await fix(0);                       // fresh fix: the jeepney is sending right now
     await sleep(700);
     const live = await deviceState();
-    // the passenger walks up to the jeepney: ~45 m away, no teleporting involved
-    await ctx.setGeolocation({ latitude: live.position.lat + 0.00025, longitude: live.position.lng + 0.00025 });
+    // Stand on the route about 20 m ahead; drive into the 10 m radius while
+    // the same tracking screen is open (server smoothing is included).
+    const passenger = Geo.pointAt(prep, cursor + 22);
+    await ctx.setGeolocation({ latitude: passenger.lat, longitude: passenger.lng });
     const ridePage = await ctx.newPage();
     ridePage.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     await ridePage.addInitScript(() => {
@@ -235,8 +242,13 @@ async function deviceState() {
     });
     await ridePage.goto(BASE + '/#/tracking/' + DEV, { waitUntil: 'load' });
     await ridePage.waitForTimeout(2600);
-    await fix(0);                       // keep the phone reporting while we watch
+    const beforeDistance = Geo.haversine(passenger, (await deviceState()).position);
+    ok('No arrival banner just outside 10 m', beforeDistance > 10 && (await ridePage.locator('#tc-here').count()) === 0, beforeDistance.toFixed(1) + ' m');
+    ok('No arrival toast just outside 10 m', !(await ridePage.evaluate(() => window.__toasts.some((t) => /Your ride is here! Mabuhay!/.test(t)))));
+    await fix(18);
     await ridePage.waitForTimeout(2600);
+    const closeDistance = Geo.haversine(passenger, (await deviceState()).position);
+    ok('Live telemetry moved the selected jeepney within 10 m', closeDistance <= 10, closeDistance.toFixed(1) + ' m');
     const hereText = (await ridePage.locator('#tc-here').innerText().catch(() => '')).replace(/\s+/g, ' ');
     ok('The passenger is told the ride is here when it is close',
       /Your ride is here! Mabuhay!/.test(hereText), hereText.slice(0, 80) || 'banner missing');

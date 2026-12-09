@@ -63,7 +63,7 @@ origins), a writable `DATA_DIR` for `state.json`, and outbound internet for map 
   **prominent ETA**; online jeepneys sort first, offline ones dim with "last seen …"
 - Live tracking (deck p-07): "Tracking…" heading, inset map with the route line in the route's colour and a
   tracked dot + heading arrow + route label, then the label/value readout `ETA:` / `Distance:` / `Average Speed:`
-- **"Your ride is here! Mabuhay!"** — when the jeepney you are watching closes to within **150 m of where you
+- **"Your ride is here! Mabuhay!"** — when the jeepney you are watching closes to within **10 m of where you
   are standing** (while it is genuinely sending GPS), a yellow banner and a toast announce it, once per
   arrival. It re-arms only after the jeepney has driven 300 m away, and it never fires for an offline
   jeepney, a low-accuracy fix or an unknown position — no fake arrivals.
@@ -134,15 +134,16 @@ Corrections found by the release gate and fixed (all re-verified):
 
 | Rule | Value |
 | --- | --- |
-| Announced when | straight-line distance from the reading phone to the jeepney ≤ **150 m** |
-| Announced only if | device `online` **and** its fix accuracy ≤ 120 m |
+| Announced when | straight-line distance from the reading phone to the jeepney ≤ **10 m** |
+| Announced only if | device `online` **and** its fix accuracy is unavailable or ≤ 120 m |
 | Re-arms | after the jeepney is ≥ **300 m** away, so it speaks once per arrival, not once per tick |
 | Surfaces | yellow banner inside the tracking card + one `UI.toast` on the first appearance |
-| Copy | "Your ride is here! Mabuhay!" / "<jeepney> is right beside you." (< 60 m) or "is about 400 m away." |
+| Copy | "Your ride is here! Mabuhay!" / "<jeepney> is right beside you." (< 60 m) or its approximate distance away. |
 
 The reading phone's position comes from the browser's own GPS (`window.GeoLoc`), requested when the
 tracking screen opens and refreshed at most every 25 s; if the reader declines location the banner simply
-never appears, and nothing else on the screen changes.
+never appears, and nothing else on the screen changes. The 10 m threshold uses estimated GPS positions;
+GPS error, smoothing and the refresh interval mean it cannot guarantee the jeepney is physically within 10 m.
 
 **2. Choosing a destination on the map**
 
@@ -285,7 +286,7 @@ jeepney found → the built-in search still works afterwards), and **drawing a r
 | `node tools/qa_release.js` | the data chain with **no simulator**: admin creates route + jeepney → a phone posts real fixes → position/route-progress/distance/smoothed speed/ETA/landmark are asserted against what was sent, outliers and malformed frames are rejected, telemetry silence flips the device offline with its last known fix kept, resume works, reassignment leaves no stale route, loop routes wrap, delete cascades cleanly |
 | `node tools/qa_release.js --verify-persist` | restart the backend, then re-run: routes, jeepneys and assignments survived; ends by wiping the fixtures |
 | `node tools/qa_storage.js` | the persistence path: an empty project gets the destination suggestions, admin-created routes/jeepneys land in the database with their road geometry and last known position, a wiped disk restarts from the database, an unreachable database is reported honestly (`storage.ok:false` + reason) while the app keeps serving, and the session's data is written back when it returns |
-| `node tools/qa_browser.js` | passenger and admin views show the *same* vehicle and both update with no refresh, `Connection lost` + `Last updated N sec ago` appear on both, cold deep links hydrate, the arrival banner fires at 45 m and stays silent at 3 km, a map-dropped pin is matched to the jeepneys that pass it, a dragged line becomes route geometry, five viewports (360/390/393/412/430) have no overflow or hidden content, 44 px targets, SSE subscriptions are released when leaving screens, and the app degrades to the "Unable to connect" banner with the backend down |
+| `node tools/qa_browser.js` | passenger and admin views show the *same* vehicle and both update with no refresh, `Connection lost` + `Last updated N sec ago` appear on both, cold deep links hydrate, the arrival banner fires within 10 m and stays silent beyond 10 m, a map-dropped pin is matched to the jeepneys that pass it, a dragged line becomes route geometry, five viewports (360/390/393/412/430) have no overflow or hidden content, 44 px targets, SSE subscriptions are released when leaving screens, and the app degrades to the "Unable to connect" banner with the backend down |
 
 Both QA scripts use real telemetry posts (`/api/devices/:id/location`) and never the simulator, so a green
 run means the production tracking path itself was exercised.
