@@ -658,7 +658,7 @@
 
     /* The moment the jeepney you are watching gets close to where you are
      * standing we say so, once, and stay quiet until it has driven off again. */
-    var ARRIVE_M = 150;
+    var ARRIVE_M = 10;
     var REARM_M = 300;
 
     function arrival(dev, ctx) {
